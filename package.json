@@ -1,0 +1,18 @@
+{
+  "name": "github-app-testing",
+  "version": "0.1.0",
+  "description": "Reusable harness for testing GitHub APIs with a GitHub App installation token",
+  "main": "index.js",
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "token": "node src/mint-token.js",
+    "jwt": "node src/mint-jwt.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "jsonwebtoken": "^9.0.3"
+  }
+}
