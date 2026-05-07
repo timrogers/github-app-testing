@@ -122,15 +122,27 @@ Quirks Tim has hit:
   Capture-then-reuse pattern:
   ```bash
   JAR=/tmp/reviewlab-jar.txt
-  BASE=https://<branch>.review-lab.github.com/api/v3
+  HOST=https://<branch>.review-lab.github.com
 
   # 1. Capture the staffonly cookie via any user-token request
-  curl -sS -c $JAR -H "Authorization: token $GITHUB_TOKEN" $BASE/user > /dev/null
+  curl -sS -c $JAR -H "Authorization: token $GITHUB_TOKEN" $HOST/api/v3/user > /dev/null
 
-  # 2. Use $JAR with -b on every App-auth request
+  # 2a. For REST: -b $JAR works fine
   JWT=$(npm run --silent jwt)              # mint with the review-lab App ID
-  curl -sS -b $JAR -H "Authorization: Bearer $JWT" $BASE/app
+  curl -sS -b $JAR -H "Authorization: Bearer $JWT" $HOST/api/v3/app
+
+  # 2b. For GraphQL ($HOST/api/graphql): -b $JAR is silently dropped (curl's
+  #     cookie matching has trouble with the leading-dot domain on this
+  #     endpoint). Pass the cookie via an explicit header instead:
+  COOKIE=$(awk '$6=="staffonly"{print $6"="$7}' $JAR)
+  curl -sS -H "Authorization: Bearer $TOKEN" -H "Cookie: $COOKIE" \
+       -H "Content-Type: application/json" \
+       $HOST/api/graphql -d '{"query":"{ viewer { login } }"}'
   ```
+
+  Symptom if you get this wrong: a 401 "Must authenticate to access this
+  API" on `/api/graphql` even though the same token works on REST in the
+  same shell. It's a curl quirk, not a platform restriction.
 - **Private keys aren't shared between dotcom and review-lab even though
   the DB is.** A PK generated on the dotcom App settings page won't
   authenticate against review-lab. Tim has a separate review-lab PK on disk
