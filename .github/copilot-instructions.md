@@ -75,3 +75,71 @@ curl -s -H "Authorization: token $TOKEN" \
      https://api.github.com/repos/timrogers/iata-code-decoder-api \
    | jq '{name, permissions: .permissions, private}'
 ```
+
+## Known platform restrictions discovered while testing
+
+Save Tim re-discovering these:
+
+- **GitHub Apps cannot assign Copilot** (`copilot-swe-agent[bot]`) to issues
+  or PRs. The REST `POST /repos/{o}/{r}/issues/{n}/assignees` endpoint
+  returns `403 Forbidden` for installation tokens, and the GraphQL
+  `replaceActorsForAssignable` mutation returns
+  `FORBIDDEN: "Could not assign agent: target repository is not writable"`.
+  Newer review-lab builds give the explicit message
+  *"Assigning agents is not supported with GitHub App installation tokens.
+  Use a user token (personal access token or OAuth token) instead."* This
+  is a deliberate platform restriction; don't waste time hunting for a
+  permission to grant.
+- **REST `POST /assignees` is liar-friendly.** It returns `201 Created`
+  even when it silently drops unknown/unassignable users. Always read back
+  the issue and check the `assignees` array to confirm.
+- **Bot logins on REST need the `[bot]` suffix.** `copilot-swe-agent` (no
+  suffix) silently no-ops; `copilot-swe-agent[bot]` works (when the caller
+  is allowed to assign at all). Note that the same bot's `login` in API
+  responses is just `Copilot` — three different strings for one identity.
+- **`GET /repos/{o}/{r}/assignees/copilot-swe-agent` returns 404**, so the
+  "is this user assignable?" precheck endpoint isn't reliable for Copilot.
+- For GraphQL, the bot's node ID is discovered via
+  `repository.suggestedActors(capabilities: [CAN_BE_ASSIGNED])` (returns
+  `BOT_kgDOC9w8XQ` for `copilot-swe-agent` on dotcom).
+
+## Working with the GitHub review-lab
+
+Review-lab hostnames look like `https://<branch>.review-lab.github.com` and
+share dotcom's database. They're useful for testing unreleased GitHub
+behaviour (e.g. friendlier API error messages, new endpoints).
+
+Quirks Tim has hit:
+
+- **API base URL is `<host>/api/v3`**, GHES-style. There is no `api.<host>`
+  subdomain — the TLS cert is `*.review-lab.github.com` (single-level
+  wildcard) and won't cover an extra label.
+- **Every non-employee-style request needs a `staffonly` cookie.** App JWTs
+  and installation tokens don't carry employee identity, so they 401 on
+  review-lab unless accompanied by the cookie. User tokens work without
+  it because review-lab also recognises Tim as an employee directly.
+
+  Capture-then-reuse pattern:
+  ```bash
+  JAR=/tmp/reviewlab-jar.txt
+  BASE=https://<branch>.review-lab.github.com/api/v3
+
+  # 1. Capture the staffonly cookie via any user-token request
+  curl -sS -c $JAR -H "Authorization: token $GITHUB_TOKEN" $BASE/user > /dev/null
+
+  # 2. Use $JAR with -b on every App-auth request
+  JWT=$(npm run --silent jwt)              # mint with the review-lab App ID
+  curl -sS -b $JAR -H "Authorization: Bearer $JWT" $BASE/app
+  ```
+- **Private keys aren't shared between dotcom and review-lab even though
+  the DB is.** A PK generated on the dotcom App settings page won't
+  authenticate against review-lab. Tim has a separate review-lab PK on disk
+  (saved to `~/Downloads/timrogers-github-app-testing.<date>.private-key.pem`
+  variants); for a stable workflow, store the review-lab PK in 1Password
+  too and switch between configs by overriding env vars at the call site
+  rather than maintaining two `.env` files.
+- **The App ID is the same on both** (`3631320` for
+  `timrogers-github-app-testing`) but the **installation ID differs**:
+  dotcom uses one, review-lab uses `130250361`. Discover with
+  `GET /app/installations` (with cookie + JWT).
+
