@@ -1,7 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import 'dotenv/config';
+
+// jsonwebtoken (and OpenSSL) need a PKCS#1 or PKCS#8 PEM. 1Password's SSH Key
+// item type only exports OpenSSH-format private keys, so we transparently
+// convert those to PKCS#8 in memory.
+function normalisePrivateKey(raw, source) {
+  const trimmed = raw.trimStart();
+  if (trimmed.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----')) {
+    try {
+      const keyObj = crypto.createPrivateKey(raw);
+      return keyObj.export({ format: 'pem', type: 'pkcs8' });
+    } catch (err) {
+      throw new Error(
+        `Failed to convert OpenSSH-format private key from ${source} to PKCS#8: ${err.message}`,
+      );
+    }
+  }
+  return raw;
+}
 
 function loadPrivateKey() {
   const opRef = process.env.GITHUB_APP_PRIVATE_KEY_OP_REF;
@@ -14,14 +33,12 @@ function loadPrivateKey() {
         `GITHUB_APP_PRIVATE_KEY_OP_REF must be a 1Password secret reference (op://Vault/Item/field), got: ${opRef}`,
       );
     }
+    let raw;
     try {
-      const key = execFileSync('op', ['read', opRef], {
+      raw = execFileSync('op', ['read', opRef], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      // op read may add a trailing newline; jsonwebtoken doesn't mind, but trim
-      // for cleanliness and to keep error messages tidy.
-      return key.trimEnd() + '\n';
     } catch (err) {
       const stderr = err.stderr ? err.stderr.toString().trim() : '';
       throw new Error(
@@ -30,6 +47,7 @@ function loadPrivateKey() {
           (stderr ? `\n1Password CLI said: ${stderr}` : ''),
       );
     }
+    return normalisePrivateKey(raw, '1Password');
   }
 
   const keyPath = explicitPath || './private-key.pem';
@@ -41,7 +59,7 @@ function loadPrivateKey() {
         `from your app settings page and set GITHUB_APP_PRIVATE_KEY_PATH.`,
     );
   }
-  return fs.readFileSync(resolvedKeyPath, 'utf8');
+  return normalisePrivateKey(fs.readFileSync(resolvedKeyPath, 'utf8'), resolvedKeyPath);
 }
 
 export function loadConfig({ requireInstallationId = false } = {}) {
