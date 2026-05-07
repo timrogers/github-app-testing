@@ -33,8 +33,12 @@ path:
 6. **Where can this GitHub App be installed?** → Only on this account.
 7. Click **Create GitHub App**.
 8. On the app page, scroll to **Private keys** → **Generate a private key**.
-   A `.pem` file will download. Move it into this repo as `private-key.pem`
-   (gitignored).
+   A `.pem` file will download. You have two options for storing it:
+   - **Recommended:** paste the file contents into a 1Password item (e.g.
+     `Private` vault → item `GitHub App Testing` → field `private key`),
+     then delete the local `.pem`. You'll reference it as
+     `op://Private/GitHub App Testing/private key`.
+   - Or just move it into this repo as `private-key.pem` (gitignored).
 9. Note the numeric **App ID** at the top of the page.
 
 ### 2. Install the app on the target repo
@@ -61,8 +65,15 @@ path:
 ```bash
 cp .env.example .env
 # edit .env and set GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID
-# (GITHUB_APP_PRIVATE_KEY_PATH defaults to ./private-key.pem)
+# and EITHER GITHUB_APP_PRIVATE_KEY_OP_REF (1Password, recommended)
+# OR GITHUB_APP_PRIVATE_KEY_PATH (local .pem file).
 ```
+
+The 1Password option requires the [`op` CLI](https://developer.1password.com/docs/cli/)
+to be installed and signed in (`op signin`). The reference format is
+`op://<Vault>/<Item>/<field>`, e.g.
+`op://Private/GitHub App Testing/private key`. The key is fetched fresh each
+time a script runs — nothing is cached on disk.
 
 ## Usage
 
